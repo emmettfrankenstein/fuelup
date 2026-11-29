@@ -110,3 +110,22 @@ def test_geocode_exits_command_writes_csv(tmp_path, monkeypatch):
     lines = out.read_text().splitlines()
     assert lines[0] == "opis_id,latitude,longitude,interstate,exit_ref"
     assert lines[1:] == ["7,36.53,-95.22,I-44,283"]
+
+
+@pytest.mark.django_db
+def test_geocode_exits_resume_skips_known_and_keeps_them(tmp_path, monkeypatch):
+    prices = tmp_path / "prices.csv"
+    prices.write_text(CSV)
+    call_command("load_stations", csv=prices, exits=tmp_path / "none.csv")
+    out = tmp_path / "exits.csv"
+    out.write_text("opis_id,latitude,longitude,interstate,exit_ref\n7,36.5,-95.2,I-44,283\n")
+    asked = []
+
+    def fake(state, interstate, url):
+        asked.append(state)
+        return [Junction(32.95, -112.7, "119")]
+
+    monkeypatch.setattr("fuel.services.exits.fetch_junctions", fake)
+    call_command("geocode_exits", out=out, pause=0, resume=True)
+    assert asked == ["AZ"]  # Big Cabin was already located
+    assert out.read_text().splitlines()[1:] == ["7,36.5,-95.2,I-44,283", "20,32.95,-112.7,I-8,119"]

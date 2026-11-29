@@ -4,7 +4,9 @@
     python manage.py geocode_exits      # ~350 Overpass queries, about 5 to 10 minutes
     python manage.py load_stations      # now uses the exit coordinates
 
-Writes ``data/station-exits.csv`` (commit it). Requests never call Overpass.
+Writes ``data/station-exits.csv`` (commit it) after every query, so an interrupted
+run keeps its progress; ``--resume`` then skips stations already in the file.
+Requests never call Overpass.
 """
 
 import csv
@@ -24,6 +26,7 @@ class Command(BaseCommand):
         parser.add_argument("--out", type=Path, default=settings.FUEL["STATION_EXITS_CSV"])
         parser.add_argument("--overpass-url", default=exits.OVERPASS_URL)
         parser.add_argument("--pause", type=float, default=1.0, help="seconds between Overpass queries")
+        parser.add_argument("--resume", action="store_true", help="keep rows already in --out and skip them")
 
     def handle(self, *args, **opts):
         rows = []
@@ -45,17 +48,45 @@ class Command(BaseCommand):
         def fetch(state, interstate):
             return exits.fetch_junctions(state, interstate, url=opts["overpass_url"])
 
-        found = exits.locate_exits(rows, fetch, pause_seconds=opts["pause"], progress=self.stdout.write)
-
         out: Path = opts["out"]
-        with out.open("w", newline="") as fh:
-            writer = csv.DictWriter(fh, fieldnames=["opis_id", "latitude", "longitude", "interstate", "exit_ref"])
-            writer.writeheader()
-            for opis_id in sorted(found):
-                writer.writerow({"opis_id": opis_id, **found[opis_id]})
+        previous = _read(out) if opts["resume"] else {}
+
+        def save(found):
+            _write(out, {**previous, **found})
+
+        found = exits.locate_exits(
+            rows,
+            fetch,
+            pause_seconds=opts["pause"],
+            progress=self.stdout.write,
+            on_group_done=save,
+            skip_ids=set(previous),
+        )
+        found = {**previous, **found}
+        _write(out, found)
 
         with_exit = sum(1 for r in rows if exits.parse_exit(r["address"]))
         self.stdout.write(
             self.style.SUCCESS(f"Located {len(found)} of {with_exit} stations that list an interstate exit.")
             + f" Wrote {out}. Now run `python manage.py load_stations`."
         )
+
+
+FIELDS = ["opis_id", "latitude", "longitude", "interstate", "exit_ref"]
+
+
+def _write(path: Path, found: dict[int, dict]) -> None:
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=FIELDS)
+        writer.writeheader()
+        for opis_id in sorted(found):
+            writer.writerow({"opis_id": opis_id, **found[opis_id]})
+    tmp.replace(path)
+
+
+def _read(path: Path) -> dict[int, dict]:
+    if not path.exists():
+        return {}
+    with path.open(newline="") as fh:
+        return {int(r.pop("opis_id")): r for r in csv.DictReader(fh)}

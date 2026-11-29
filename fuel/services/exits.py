@@ -51,7 +51,7 @@ def parse_exit(address: str) -> ExitRef | None:
 
 def overpass_query(state: str, interstate: str) -> str:
     return (
-        "[out:json][timeout:120];"
+        "[out:json][timeout:60];"
         f'area["ISO3166-2"="US-{state}"][admin_level=4]->.s;'
         f'way(area.s)[highway=motorway][ref~"(^|;) *I[- ]?{interstate}([^0-9]|$)"];'
         "node(w)[highway=motorway_junction][ref];"
@@ -60,7 +60,7 @@ def overpass_query(state: str, interstate: str) -> str:
 
 
 def fetch_junctions(
-    state: str, interstate: str, url: str = OVERPASS_URL, timeout: float = 180, session=None
+    state: str, interstate: str, url: str = OVERPASS_URL, timeout: float = 90, session=None
 ) -> list[Junction]:
     http = session or requests
     resp = http.post(
@@ -98,16 +98,20 @@ def locate_exits(
     fetch: Callable[[str, str], list[Junction]],
     pause_seconds: float = 1.0,
     progress: Callable[[str], None] = lambda msg: None,
+    on_group_done: Callable[[dict[int, dict]], None] = lambda found: None,
+    skip_ids: set[int] = frozenset(),
 ) -> dict[int, dict]:
     """Return {opis_id: {"latitude", "longitude", "exit_ref", "interstate"}} for matched stations.
 
     ``stations`` rows need opis_id, address, state, town_lat, town_lng.
     ``fetch(state, interstate)`` returns that interstate's junctions in that state.
+    ``on_group_done(found)`` runs after each query so callers can save progress.
+    Stations in ``skip_ids`` (already located) are not queried again.
     """
     wanted: dict[tuple[str, str], list[tuple[dict, ExitRef]]] = {}
     for s in stations:
         ref = parse_exit(s["address"])
-        if ref:
+        if ref and s["opis_id"] not in skip_ids:
             wanted.setdefault((s["state"], ref.interstate), []).append((s, ref))
 
     found: dict[int, dict] = {}
@@ -129,6 +133,7 @@ def locate_exits(
                     "interstate": f"I-{interstate}",
                 }
         progress(f"[{n}/{len(wanted)}] I-{interstate} {state}: {len(junctions)} exits, matched {matched}/{len(group)}")
+        on_group_done(found)
         if pause_seconds:
             time.sleep(pause_seconds)  # be polite to the public Overpass server
     return found

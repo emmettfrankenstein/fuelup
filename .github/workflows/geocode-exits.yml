@@ -11,7 +11,7 @@ permissions:
 jobs:
   geocode:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,10 +23,12 @@ jobs:
         run: |
           python manage.py migrate -v0
           python manage.py load_stations --exits /dev/null/none
-          python manage.py geocode_exits
+          # Stop after 100 minutes but keep whatever was found; re-running resumes.
+          timeout 100m python manage.py geocode_exits --resume || echo "Stopped early; committing partial results"
           python manage.py load_stations
       - name: Commit data/station-exits.csv
         run: |
+          git pull --rebase --autostash
           git config user.name "github-actions[bot]"
           git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
           git add data/station-exits.csv
