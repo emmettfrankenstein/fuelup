@@ -86,6 +86,9 @@ FUEL = {
     # How far from the route line a station may be and still count as "on route".
     # Stations are placed at their town's centre, so this allows for that error.
     "CORRIDOR_MILES": float(os.environ.get("CORRIDOR_MILES", 5)),
+    # Cost charged per fuel stop when choosing stops (driver time). It stops the planner
+    # from adding tiny top-ups to save a few cents. 0 = pure minimum fuel cost.
+    "STOP_COST_USD": float(os.environ.get("STOP_COST_USD", 15)),
     # "osrm" (default, no key) or "ors" (OpenRouteService, needs ORS_API_KEY).
     "ROUTING_PROVIDER": os.environ.get("ROUTING_PROVIDER", "osrm"),
     "OSRM_URL": os.environ.get("OSRM_URL", "https://router.project-osrm.org"),

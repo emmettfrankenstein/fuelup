@@ -41,6 +41,7 @@ No API keys are needed. Settings are environment variables (see `.env.example`).
 | `start` | yes | `Chicago, IL` | `City, ST`, `City, State`, a ZIP (`60601`), `lat,lng`, or a street address |
 | `finish` | yes | `Houston, TX` | same formats |
 | `start_fuel_gallons` | no | `25` | fuel in the tank at the start, 0 to 50. Default: full (50) |
+| `stop_cost` | no | `0` | USD charged per stop when choosing stops (driver time). Default 15. `0` = pure cheapest fuel |
 
 POST takes the same fields as JSON: `{"start": "Chicago, IL", "finish": "Houston, TX"}`.
 
@@ -174,26 +175,43 @@ station's mile marker. This takes a few milliseconds for a cross-country trip.
 
 ### 5. The cheapest plan
 
-`fuel/services/optimizer.py` solves the fixed-route "gas station problem" with
-the greedy rule that is provably optimal for a fixed tank and linear prices
-(Khuller, Malekian and Mestre, *To fill or not to fill*, 2007):
+`fuel/services/optimizer.py` solves the fixed-route "gas station problem"
+(Khuller, Malekian and Mestre, *To fill or not to fill*, 2007). It minimises
+
+```
+fuel cost + stop_cost × number of stops
+```
+
+**Why a stop cost.** The pure cheapest plan is mathematically right but looks
+wrong to a driver. On the live New York to Los Angeles run it made 14 stops,
+including top-ups of 1.4 and 1.5 gallons to reach a station a cent cheaper,
+and on Denver to Phoenix it stopped for 0.15 gallons ($0.45). A stop costs
+15 to 20 minutes of driver time, so by default each stop is charged $15
+(`STOP_COST_USD`, or `stop_cost` per request). That removes the silly
+top-ups for a tiny rise in fuel spend. `stop_cost=0` gives the pure minimum.
+
+**How.** An exact dynamic program built on a property of optimal plans: at
+every stop you either fill the tank, or buy just enough to reach the next stop
+empty. So the fuel on arrival at a stop is either zero or a full tank minus the
+distance from the previous stop, which keeps the states few. Leaving full
+doesn't depend on how you arrived, and "buy just enough" is a prefix minimum
+over sorted arrival levels. About 25 ms for 370 stations on a 2,800-mile route.
+
+**Checked three ways in the tests:** against a brute-force solver on hundreds of
+random trips with and without a stop cost, and, with `stop_cost=0`, against
+the textbook greedy rule, which is provably optimal without a stop cost:
 
 > At each station, look ahead one tank (500 miles).
 > If a cheaper station is in range, buy only enough to reach the first one.
 > Otherwise fill up here and drive to the cheapest station in range.
 
-It runs in linear-ish time over the stations on the route. The test suite
-checks it against an exact dynamic-programming solver on 300 random trips.
-
 ## Assumptions
 
 - **The truck starts with a full tank** (50 gallons), and `total_fuel_cost` is
-  the fuel bought during the trip. The plan finishes with an empty tank, so
-  `total_gallons_purchased = total_gallons_used - start_fuel_gallons`. Pass
-  `start_fuel_gallons` to start with less.
-- **Optimal means cheapest.** The plan does not add a cost per stop, so it can
-  include a small top-up when that saves money. The detour to reach a station
-  (at most `CORRIDOR_MILES` from the route) is not charged.
+  the fuel bought during the trip, excluding the stop cost. The plan usually
+  finishes nearly empty. Pass `start_fuel_gallons` to start with less.
+- **Optimal means cheapest, counting each stop as $15 of driver time** (see above).
+  The detour to reach a station (at most `CORRIDOR_MILES` from the route) is not charged.
 - **Stations without an interstate exit in their address sit at their town centre**,
   accurate to a few miles. In a big city such a stop may be across town.
 - Prices are the `Retail Price` column, taken as current.
@@ -210,7 +228,7 @@ checks it against an exact dynamic-programming solver on 300 random trips.
 ## Tests
 
 ```bash
-pytest            # 350+ tests, ~2 s, no network
+pytest            # ~1,500 tests (most are randomised optimizer checks), ~4 s, no network
 ruff check . && ruff format --check .
 ```
 
@@ -232,7 +250,7 @@ fuel/
     geocoding.py            input resolution, US checks, Nominatim fallback
     routing.py              OSRM and OpenRouteService providers
     stations.py             in-memory station index and route matching
-    optimizer.py            cheapest refuelling plan (pure function)
+    optimizer.py            cheapest refuelling plan: DP with stop cost + greedy (pure functions)
     planner.py              ties it together, caching
   management/commands/     load_stations, geocode_exits
   templates/fuel/map.html   Leaflet map
@@ -245,6 +263,5 @@ tests/
 ## Possible improvements
 
 - Place the non-interstate stations (US/state highways) more precisely too.
-- Add a per-stop cost or a "fewest stops" mode for drivers who prefer fewer, larger fills.
 - Self-host OSRM with a truck profile for production volume and truck restrictions.
 - Redis cache shared across workers.

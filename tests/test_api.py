@@ -126,3 +126,15 @@ def test_map_page_error(client, db):
 def test_health_and_root(client, stations):
     assert client.get(reverse("health")).json()["stations"] == len(stations)
     assert "example" in client.get(reverse("api-root")).json()
+
+
+def test_stop_cost_trades_a_little_fuel_money_for_fewer_stops(client, stations, fake_provider):
+    params = {"start": "New York, NY", "finish": "Los Angeles, CA"}
+    pure = client.get(URL, {**params, "stop_cost": 0}).json()
+    default = client.get(URL, params).json()
+    costly = client.get(URL, {**params, "stop_cost": 200}).json()
+    assert default["stop_cost"] == 15
+    assert pure["total_fuel_cost"] <= default["total_fuel_cost"] <= costly["total_fuel_cost"]
+    assert len(pure["fuel_stops"]) >= len(default["fuel_stops"]) >= len(costly["fuel_stops"])
+    assert "stop_cost=0" in pure["map_url"]
+    assert fake_provider.calls == 1  # one route, three plans

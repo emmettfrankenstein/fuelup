@@ -25,7 +25,7 @@ def _plan_from_params(data):
         return None, _error("invalid_request", serializer.errors, status.HTTP_400_BAD_REQUEST)
     v = serializer.validated_data
     try:
-        return plan_trip(v["start"], v["finish"], v.get("start_fuel_gallons")), None
+        return plan_trip(v["start"], v["finish"], v.get("start_fuel_gallons"), v.get("stop_cost")), None
     except RouteError as exc:
         return None, _error(exc.code, exc.message, exc.status_code)
 
@@ -42,8 +42,9 @@ def route_plan(request):
     if error:
         return error
     params = {"start": plan["start"]["query"], "finish": plan["finish"]["query"]}
-    if "start_fuel_gallons" in data:
-        params["start_fuel_gallons"] = data["start_fuel_gallons"]
+    for extra in ("start_fuel_gallons", "stop_cost"):
+        if extra in data:
+            params[extra] = data[extra]
     plan["map_url"] = request.build_absolute_uri(reverse("route-map") + "?" + urlencode(params))
     return Response(RoutePlanSerializer(plan).data)
 

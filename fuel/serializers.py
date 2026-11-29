@@ -11,6 +11,13 @@ class RouteRequestSerializer(serializers.Serializer):
         help_text="Fuel in the tank at the start. Defaults to a full tank.",
     )
 
+    stop_cost = serializers.FloatField(
+        required=False,
+        min_value=0,
+        max_value=1000,
+        help_text="USD charged per fuel stop when choosing stops (driver time). 0 = pure cheapest fuel.",
+    )
+
     def validate_start_fuel_gallons(self, value):
         tank = settings.FUEL["VEHICLE_RANGE_MILES"] / settings.FUEL["VEHICLE_MPG"]
         if value > tank:
@@ -56,6 +63,7 @@ class RoutePlanSerializer(serializers.Serializer):
     fuel_stops = FuelStopSerializer(many=True)
     stations_on_route = serializers.IntegerField()
     vehicle = serializers.DictField()
+    stop_cost = serializers.FloatField()
     map_url = serializers.CharField()
     route = serializers.DictField()
     routing_provider = serializers.CharField()

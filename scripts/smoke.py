@@ -49,6 +49,13 @@ def main(base: str, out_dir: str | None) -> int:
                         f"[{s['location_precision']}, {s['distance_from_route_miles']} mi off] "
                         f"{s['gallons']} gal @ ${s['price_per_gallon']} = ${s['cost']}"
                     )
+                pure_url = url + "&stop_cost=0"
+                with urllib.request.urlopen(pure_url, timeout=60) as resp:
+                    pure = json.load(resp)
+                print(
+                    f"       (stop_cost=0 would be {len(pure['fuel_stops'])} stops, ${pure['total_fuel_cost']}; "
+                    f"default stop_cost={body['stop_cost']})"
+                )
                 if out:
                     name = f"{start}_{finish}".replace(",", "").replace(" ", "-").replace(".", "")
                     (out / f"{name}.json").write_text(json.dumps(body, indent=2))

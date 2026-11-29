@@ -11,13 +11,17 @@ from .routing import Route, get_provider
 from .stations import get_index
 
 
-def plan_trip(start_text: str, finish_text: str, start_fuel_gallons: float | None = None) -> dict:
+def plan_trip(
+    start_text: str, finish_text: str, start_fuel_gallons: float | None = None, stop_cost: float | None = None
+) -> dict:
     t0 = time.perf_counter()
     cfg = settings.FUEL
     rng, mpg, corridor = cfg["VEHICLE_RANGE_MILES"], cfg["VEHICLE_MPG"], cfg["CORRIDOR_MILES"]
     tank_gallons = rng / mpg
     if start_fuel_gallons is None:
         start_fuel_gallons = tank_gallons
+    if stop_cost is None:
+        stop_cost = cfg["STOP_COST_USD"]
     calls = {"routing": 0, "geocoding": 0}
 
     start = geocoding.resolve(start_text, "start", calls)
@@ -27,16 +31,17 @@ def plan_trip(start_text: str, finish_text: str, start_fuel_gallons: float | Non
     key = ":".join(
         str(v)
         for v in (
-            "plan:v1",
+            "plan:v2",
             round(start.lat, 5), round(start.lng, 5), round(finish.lat, 5), round(finish.lng, 5),
-            rng, mpg, corridor, round(start_fuel_gallons, 3), cfg["ROUTING_PROVIDER"], index.version,
+            rng, mpg, corridor, round(start_fuel_gallons, 3),
+            stop_cost, cfg["ROUTING_PROVIDER"], index.version,
         )
     )  # fmt: skip
     plan = cache.get(key)
     cache_hit = plan is not None
     if plan is None:
         route = _cached_route(start, finish, calls)
-        plan = _build_plan(route, index, rng, mpg, corridor, start_fuel_gallons)
+        plan = _build_plan(route, index, rng, mpg, corridor, start_fuel_gallons, stop_cost)
         cache.set(key, plan)
 
     return {
@@ -49,6 +54,7 @@ def plan_trip(start_text: str, finish_text: str, start_fuel_gallons: float | Non
             "tank_gallons": tank_gallons,
             "start_fuel_gallons": start_fuel_gallons,
         },
+        "stop_cost": stop_cost,
         "meta": {
             "routing_api_calls": calls["routing"],
             "geocoding_api_calls": calls["geocoding"],
@@ -70,7 +76,9 @@ def _cached_route(start, finish, calls: dict) -> Route:
     return route
 
 
-def _build_plan(route: Route, index, rng: float, mpg: float, corridor: float, start_fuel_gallons: float) -> dict:
+def _build_plan(
+    route: Route, index, rng: float, mpg: float, corridor: float, start_fuel_gallons: float, stop_cost: float
+) -> dict:
     candidates = index.match_route(route.coordinates, corridor, route.distance_miles)
     purchases = plan_fuel_stops(
         positions=[c.mile for c in candidates],
@@ -79,6 +87,7 @@ def _build_plan(route: Route, index, rng: float, mpg: float, corridor: float, st
         range_miles=rng,
         mpg=mpg,
         start_fuel_miles=start_fuel_gallons * mpg,
+        stop_cost=stop_cost,
     )
 
     stops = []
