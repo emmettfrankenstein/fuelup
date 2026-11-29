@@ -87,10 +87,11 @@ Response (trimmed; from a live run, 6 stops in total):
 ### `GET /api/route/map/`
 
 Same parameters. Returns an HTML page with the route, numbered fuel stops and a
-cost summary on a Leaflet map. The JSON response links to it in `map_url`.
-Tiles come from CARTO's free basemaps (OpenStreetMap data), which are meant for
-embedding; the OpenStreetMap Foundation's own tile servers forbid app use. Set
-`MAP_TILE_URL` to use another provider.
+cost summary on a MapLibre GL map. The JSON response links to it in `map_url`.
+Tiles come from [OpenFreeMap](https://openfreemap.org/): free OpenStreetMap
+vector tiles with no API key or sign-up, which apps may use (the OpenStreetMap
+Foundation's own tile servers don't allow that). Set `MAP_STYLE_URL` to use
+another style.
 
 ### `GET /api/health/`
 
@@ -263,7 +264,7 @@ fuel/
     optimizer.py            cheapest refuelling plan: DP with stop cost + greedy (pure functions)
     planner.py              ties it together, caching
   management/commands/     load_stations, geocode_exits
-  templates/fuel/map.html   Leaflet map
+  templates/fuel/map.html   MapLibre GL map
 data/fuel-prices.csv        the provided price list
 data/station-exits.csv      exact exit coordinates (output of geocode_exits)
 postman/                    Postman collection

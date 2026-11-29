@@ -103,16 +103,9 @@ FUEL = {
     "HTTP_TIMEOUT_SECONDS": float(os.environ.get("HTTP_TIMEOUT_SECONDS", 15)),
     # Max points of route geometry returned in the response (full geometry is used internally).
     "MAX_RESPONSE_POINTS": int(os.environ.get("MAX_RESPONSE_POINTS", 1500)),
-    # Map tiles for the /api/route/map/ page. CARTO's free basemaps (OpenStreetMap data) are
-    # meant for embedding in apps; the OSM Foundation's own tile servers are not for app use.
-    "MAP_TILE_URL": os.environ.get(
-        "MAP_TILE_URL", "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-    ),
-    "MAP_TILE_ATTRIBUTION": os.environ.get(
-        "MAP_TILE_ATTRIBUTION",
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors '
-        '&copy; <a href="https://carto.com/attributions">CARTO</a>',
-    ),
+    # Map style for the /api/route/map/ page. OpenFreeMap: free OpenStreetMap vector tiles,
+    # no API key, no sign-up, and allowed in apps (unlike the OSM Foundation's tile servers).
+    "MAP_STYLE_URL": os.environ.get("MAP_STYLE_URL", "https://tiles.openfreemap.org/styles/liberty"),
     "STATIONS_CSV": BASE_DIR / "data" / "fuel-prices.csv",
     # Exact exit coordinates from `manage.py geocode_exits`; used by load_stations when present.
     "STATION_EXITS_CSV": BASE_DIR / "data" / "station-exits.csv",

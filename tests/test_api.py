@@ -115,7 +115,7 @@ def test_map_page(client, stations, fake_provider):
     r = client.get(reverse("route-map"), {"start": "New York, NY", "finish": "Los Angeles, CA"})
     assert r.status_code == 200
     html = r.content.decode()
-    assert "leaflet" in html and 'id="plan-data"' in html and "New York, NY" in html
+    assert "maplibre-gl" in html and 'id="plan-data"' in html and "New York, NY" in html
 
 
 def test_map_page_error(client, db):
@@ -140,10 +140,10 @@ def test_stop_cost_trades_a_little_fuel_money_for_fewer_stops(client, stations, 
     assert fake_provider.calls == 1  # one route, three plans
 
 
-def test_map_page_uses_configured_tiles_and_sends_referrer(client, stations, fake_provider, settings):
-    settings.FUEL = {**settings.FUEL, "MAP_TILE_URL": "https://tiles.test/{z}/{x}/{y}.png"}
+def test_map_page_uses_configured_style_and_sends_referrer(client, stations, fake_provider, settings):
+    settings.FUEL = {**settings.FUEL, "MAP_STYLE_URL": "https://tiles.test/style.json"}
     r = client.get(reverse("route-map"), {"start": "New York, NY", "finish": "Los Angeles, CA"})
     html = r.content.decode()
-    assert "https://tiles.test/{z}/{x}/{y}.png" in html and "tile.openstreetmap.org" not in html
+    assert "https://tiles.test/style.json" in html and "tile.openstreetmap.org" not in html
     # Tile servers need a Referer; Django's default policy would send none.
     assert r["Referrer-Policy"] == "strict-origin-when-cross-origin"

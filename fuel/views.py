@@ -49,12 +49,11 @@ def route_plan(request):
 
 
 def route_map(request):
-    """The same plan drawn on a Leaflet map (HTML), for humans and the demo."""
+    """The same plan drawn on a MapLibre GL map (HTML), for humans and the demo."""
     plan, error = _plan_from_params(request.GET)
     if error:
         return render(request, "fuel/map.html", {"error": error.data["error"]}, status=error.status_code)
-    tiles = {"url": settings.FUEL["MAP_TILE_URL"], "attribution": settings.FUEL["MAP_TILE_ATTRIBUTION"]}
-    return render(request, "fuel/map.html", {"plan": plan, "tiles": tiles})
+    return render(request, "fuel/map.html", {"plan": plan, "map_style": settings.FUEL["MAP_STYLE_URL"]})
 
 
 @api_view(["GET"])

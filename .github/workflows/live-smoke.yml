@@ -23,6 +23,11 @@ jobs:
           for i in $(seq 30); do curl -sf http://127.0.0.1:8000/api/health/ && break; sleep 1; done
       - name: Plan real routes
         run: python scripts/smoke.py http://127.0.0.1:8000 responses
+      - name: Render the map page in a browser
+        run: |
+          npm install --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node scripts/map_check.js "http://127.0.0.1:8000/api/route/map/?start=New%20York,%20NY&finish=Los%20Angeles,%20CA"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
