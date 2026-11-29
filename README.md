@@ -52,8 +52,8 @@ Response (trimmed; from a live run, 6 stops in total):
   "start":  {"query": "New York, NY", "label": "New York, NY", "lat": 40.7554, "lng": -73.9829},
   "finish": {"query": "Los Angeles, CA", "label": "Los Angeles, CA", "lat": 34.0326, "lng": -118.2779},
   "distance_miles": 2798.6,
-  "total_fuel_cost": 706.67,
-  "total_gallons_purchased": 229.86,
+  "total_fuel_cost": 706.64,
+  "total_gallons_purchased": 229.85,
   "total_gallons_used": 279.86,
   "fuel_stops": [
     {
@@ -62,23 +62,23 @@ Response (trimmed; from a live run, 6 stops in total):
       "name": "SHEETZ #639",
       "address": "I-80 Exit 223",
       "city": "Youngstown", "state": "OH",
-      "lat": 41.0776, "lng": -80.6803,
-      "location_precision": "town",
-      "mile_marker": 395.2,
-      "distance_from_route_miles": 4.9,
+      "lat": 41.1239, "lng": -80.7675,
+      "location_precision": "exit",
+      "mile_marker": 397.4,
+      "distance_from_route_miles": 0.0,
       "price_per_gallon": 3.059,
-      "fuel_in_tank_on_arrival_gallons": 10.48,
-      "gallons": 36.05,
-      "cost": 110.28
+      "fuel_in_tank_on_arrival_gallons": 10.26,
+      "gallons": 36.07,
+      "cost": 110.35
     }
   ],
-  "stations_on_route": 365,
+  "stations_on_route": 370,
   "vehicle": {"range_miles": 500, "mpg": 10, "tank_gallons": 50, "start_fuel_gallons": 50},
   "stop_cost": 15.0,
   "map_url": "http://127.0.0.1:8000/api/route/map/?start=New+York%2C+NY&finish=Los+Angeles%2C+CA",
   "route": {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[-73.98, 40.75], "..."]}},
   "routing_provider": "osrm",
-  "meta": {"routing_api_calls": 1, "geocoding_api_calls": 0, "cache_hit": false, "elapsed_ms": 2700.2}
+  "meta": {"routing_api_calls": 1, "geocoding_api_calls": 0, "cache_hit": false, "elapsed_ms": 1848.4}
 }
 ```
 
@@ -127,7 +127,7 @@ Street geocoders (Nominatim, the Census geocoder) can't match those reliably,
 and at one request per second 6,600 stations would take about two hours. So
 stations are placed in two offline steps, and requests never geocode:
 
-1. **Exact exit, when the address names one.** About half the rows do.
+1. **Exact exit, when the address names one.** 3,507 of the 6,626 stations do, and 3,240 of those (92%) were found.
    `python manage.py geocode_exits` asks the OpenStreetMap
    [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) once per
    state for every numbered `motorway_junction` and the interstates it sits on,
@@ -184,10 +184,10 @@ fuel cost + stop_cost × number of stops
 
 | Live run | Default (`stop_cost=15`) | Pure cheapest (`stop_cost=0`) |
 |---|---|---|
-| New York to Los Angeles | 6 stops, $706.67 | 14 stops, $701.34 |
-| Chicago to Houston | 2 stops, $170.10 | 5 stops, $169.25 |
-| Seattle to Miami | 7 stops, $864.95 | 19 stops, $850.41 |
-| Denver to Phoenix | 1 stop, $111.85 | 5 stops, $108.76 |
+| New York to Los Angeles | 6 stops, $706.64 | 14 stops, $701.38 |
+| Chicago to Houston | 2 stops, $170.10 | 5 stops, $169.26 |
+| Seattle to Miami | 7 stops, $861.69 | 19 stops, $849.84 |
+| Denver to Phoenix | 1 stop, $111.85 | 6 stops, $108.47 |
 
 **Why a stop cost.** The pure cheapest plan is mathematically right but looks
 wrong to a driver. On the live New York to Los Angeles run it made 14 stops,
@@ -228,7 +228,7 @@ the textbook greedy rule, which is provably optimal without a stop cost:
 - 1 routing call per new route, 0 geocoding calls for `City, ST`/ZIP/`lat,lng` input.
 - With the route in hand, matching and optimising a 2,800-mile trip takes about 40 ms
   (including loading the station index on first use). A cached request takes under 1 ms.
-- Overall latency is dominated by the routing call: 0.6 to 1.4 s per new route on the public OSRM server in the live smoke test (2.7 s for the very first request, which also loads the station index). Repeats take under 1 ms server-side.
+- Overall latency is dominated by the routing call: 0.6 to 1.4 s per new route on the public OSRM server in the live smoke test (1.8 to 2.7 s for the very first request, which also loads the station index). Repeats take under 1 ms server-side.
 - The response carries at most 1,500 route points (`MAX_RESPONSE_POINTS`); the full
   geometry is still used for matching.
 
