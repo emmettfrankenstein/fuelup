@@ -1,0 +1,30 @@
+name: Live smoke test
+
+# Manual: runs the API against the real OSRM server and prints each plan.
+on:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Start the API
+        run: |
+          python manage.py migrate -v0
+          python manage.py load_stations
+          DJANGO_DEBUG=false python manage.py runserver 127.0.0.1:8000 --noreload &
+          for i in $(seq 30); do curl -sf http://127.0.0.1:8000/api/health/ && break; sleep 1; done
+      - name: Plan real routes
+        run: python scripts/smoke.py http://127.0.0.1:8000 responses
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-responses
+          path: responses/
