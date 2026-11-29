@@ -23,6 +23,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 python manage.py migrate
 python manage.py load_stations        # loads + places 6,626 US stations, ~3 s, no network
+                                      # (uses data/station-exits.csv for exact exit positions when present)
 python manage.py runserver
 ```
 
@@ -62,6 +63,7 @@ Response (trimmed, values illustrative):
       "address": "I-70 & SR-83",
       "city": "New Concord", "state": "OH",
       "lat": 39.99, "lng": -81.73,
+      "location_precision": "exit",
       "mile_marker": 454.0,
       "distance_from_route_miles": 1.2,
       "price_per_gallon": 3.059,
@@ -119,13 +121,25 @@ start, finish ──► places (offline)  ──► routing provider (1 HTTP cal
 
 ### 1. Placing the stations, once, offline
 
-The CSV gives highway exits (`I-44, EXIT 283 & US-69`), not street addresses, so
-street geocoding is unreliable and would mean thousands of slow, rate-limited
-API calls. Instead `python manage.py load_stations` places each station at the
-centre of its town using the [`zipcodes`](https://pypi.org/project/zipcodes/)
-package, which bundles every US ZIP code with its coordinates. Every one of the
-7,531 US rows is placed (a small normaliser handles `St.`/`Saint`, `Ft`/`Fort`,
-`De Forest`/`DeForest`). The command also:
+The CSV gives highway exits (`I-44, EXIT 283 & US-69`), not street addresses.
+Street geocoders (Nominatim, the Census geocoder) can't match those reliably,
+and at one request per second 6,600 stations would take about two hours. So
+stations are placed in two offline steps, and requests never geocode:
+
+1. **Exact exit, when the address names one.** About half the rows do.
+   `python manage.py geocode_exits` asks the OpenStreetMap
+   [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) once per
+   (state, interstate) pair, about 350 queries, for every numbered
+   `motorway_junction` on that interstate, and matches stations by exit number
+   (nearest to the town if a number repeats; rejected if over 30 miles away).
+   The result is committed as `data/station-exits.csv`.
+2. **Town centre otherwise.** `python manage.py load_stations` uses the
+   [`zipcodes`](https://pypi.org/project/zipcodes/) package, which bundles every
+   US ZIP code with its coordinates. Every one of the 7,531 US rows is placed
+   (a small normaliser handles `St.`/`Saint`, `Ft`/`Fort`, `De Forest`/`DeForest`).
+
+Each stop in the response says which it is (`location_precision`: `exit` or `town`).
+`load_stations` also:
 
 - skips the 620 Canadian rows, since routes are always in the USA;
 - merges the 905 repeated rows for the same OPIS truck stop, keeping its lowest price;
@@ -179,9 +193,8 @@ checks it against an exact dynamic-programming solver on 300 random trips.
 - **Optimal means cheapest.** The plan does not add a cost per stop, so it can
   include a small top-up when that saves money. The detour to reach a station
   (at most `CORRIDOR_MILES` from the route) is not charged.
-- **Station positions are town centres**, accurate to a few miles. A small town
-  usually has one interstate exit, but in a big city the chosen stop may be
-  across town. Geocoding exits exactly is listed below as an improvement.
+- **Stations without an interstate exit in their address sit at their town centre**,
+  accurate to a few miles. In a big city such a stop may be across town.
 - Prices are the `Retail Price` column, taken as current.
 
 ## Performance
@@ -214,21 +227,23 @@ fuel/
   urls.py
   services/
     places.py               offline "City, ST" / ZIP lookup
+    exits.py                interstate exit lookup in OpenStreetMap (one-off)
     geocoding.py            input resolution, US checks, Nominatim fallback
     routing.py              OSRM and OpenRouteService providers
     stations.py             in-memory station index and route matching
     optimizer.py            cheapest refuelling plan (pure function)
     planner.py              ties it together, caching
-  management/commands/load_stations.py
+  management/commands/     load_stations, geocode_exits
   templates/fuel/map.html   Leaflet map
 data/fuel-prices.csv        the provided price list
+data/station-exits.csv      exact exit coordinates (output of geocode_exits)
 postman/                    Postman collection
 tests/
 ```
 
 ## Possible improvements
 
-- Geocode each exit exactly (interstate + exit number) for tighter station positions.
+- Place the non-interstate stations (US/state highways) more precisely too.
 - Add a per-stop cost or a "fewest stops" mode for drivers who prefer fewer, larger fills.
 - Self-host OSRM with a truck profile for production volume and truck restrictions.
 - Redis cache shared across workers.

@@ -97,6 +97,8 @@ FUEL = {
     # Max points of route geometry returned in the response (full geometry is used internally).
     "MAX_RESPONSE_POINTS": int(os.environ.get("MAX_RESPONSE_POINTS", 1500)),
     "STATIONS_CSV": BASE_DIR / "data" / "fuel-prices.csv",
+    # Exact exit coordinates from `manage.py geocode_exits`; used by load_stations when present.
+    "STATION_EXITS_CSV": BASE_DIR / "data" / "station-exits.csv",
 }
 
 LOGGING = {

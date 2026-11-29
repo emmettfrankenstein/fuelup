@@ -97,6 +97,7 @@ def _build_plan(route: Route, index, rng: float, mpg: float, corridor: float, st
                 "lat": row["latitude"],
                 "lng": row["longitude"],
                 "mile_marker": round(c.mile, 1),
+                "location_precision": row.get("location_precision", "town"),
                 "distance_from_route_miles": round(c.offset_miles, 1),
                 "price_per_gallon": round(price, 3),
                 "fuel_in_tank_on_arrival_gallons": round(p.fuel_before_gallons, 2),

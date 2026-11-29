@@ -1,10 +1,11 @@
 """Load the fuel price CSV into the database, placing each station on the map.
 
 Runs once at setup (and again whenever the price file changes). It makes no
-network calls: stations are placed at the centre of their town using the
-offline ZIP code data in ``fuel.services.places``.
+network calls. A station is placed at its interstate exit if
+``data/station-exits.csv`` (from ``geocode_exits``) has it, and otherwise at
+the centre of its town using the offline ZIP code data in ``fuel.services.places``.
 
-    python manage.py load_stations [--csv path/to/file.csv]
+    python manage.py load_stations [--csv path/to/file.csv] [--exits path/to/exits.csv]
 """
 
 import csv
@@ -26,12 +27,14 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--csv", type=Path, default=settings.FUEL["STATIONS_CSV"])
+        parser.add_argument("--exits", type=Path, default=settings.FUEL["STATION_EXITS_CSV"])
 
     def handle(self, *args, **opts):
         path: Path = opts["csv"]
         if not path.exists():
             raise CommandError(f"CSV not found: {path}")
 
+        exact = _read_exits(opts["exits"])
         stations: dict[int, FuelStation] = {}
         skipped_non_us = duplicates = bad_rows = 0
         unplaced: set[tuple[str, str]] = set()
@@ -69,6 +72,10 @@ class Command(BaseCommand):
                     latitude=place.lat,
                     longitude=place.lng,
                 )
+                if opis_id in exact:
+                    st = stations[opis_id]
+                    st.latitude, st.longitude = exact[opis_id]
+                    st.location_precision = FuelStation.Precision.EXIT
 
         with transaction.atomic():
             FuelStation.objects.all().delete()
@@ -78,10 +85,18 @@ class Command(BaseCommand):
         cache.clear()  # cached plans used the old prices
 
         self.stdout.write(
-            self.style.SUCCESS(f"Loaded {len(stations)} stations.")
+            self.style.SUCCESS(f"Loaded {len(stations)} stations")
+            + f" ({sum(s.location_precision == 'exit' for s in stations.values())} at their exact exit)."
             + f" Merged {duplicates} duplicate rows, skipped {skipped_non_us} non-US rows"
             + (f", {bad_rows} unreadable rows" if bad_rows else "")
             + "."
         )
         if unplaced:
             self.stdout.write(self.style.WARNING(f"Could not place {len(unplaced)} towns: {sorted(unplaced)}"))
+
+
+def _read_exits(path: Path) -> dict[int, tuple[float, float]]:
+    if not path or not path.exists():
+        return {}
+    with path.open(newline="") as fh:
+        return {int(r["opis_id"]): (float(r["latitude"]), float(r["longitude"])) for r in csv.DictReader(fh)}

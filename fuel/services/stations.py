@@ -93,7 +93,17 @@ def get_index() -> StationIndex:
             if _index is None:
                 from fuel.models import FuelStation
 
-                fields = ("opis_id", "name", "address", "city", "state", "price", "latitude", "longitude")
+                fields = (
+                    "opis_id",
+                    "name",
+                    "address",
+                    "city",
+                    "state",
+                    "price",
+                    "latitude",
+                    "longitude",
+                    "location_precision",
+                )
                 _index = StationIndex(list(FuelStation.objects.values(*fields)))
     return _index
 

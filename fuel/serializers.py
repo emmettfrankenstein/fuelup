@@ -34,6 +34,7 @@ class FuelStopSerializer(serializers.Serializer):
     state = serializers.CharField()
     lat = serializers.FloatField()
     lng = serializers.FloatField()
+    location_precision = serializers.CharField(help_text="'exit' (exact interstate exit) or 'town' (town centre)")
     mile_marker = serializers.FloatField()
     distance_from_route_miles = serializers.FloatField()
     price_per_gallon = serializers.FloatField()
