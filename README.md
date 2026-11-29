@@ -129,10 +129,11 @@ stations are placed in two offline steps, and requests never geocode:
 1. **Exact exit, when the address names one.** About half the rows do.
    `python manage.py geocode_exits` asks the OpenStreetMap
    [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) once per
-   (state, interstate) pair, about 350 queries, for every numbered
-   `motorway_junction` on that interstate, and matches stations by exit number
-   (nearest to the town if a number repeats; rejected if over 30 miles away).
-   The result is committed as `data/station-exits.csv`.
+   state for every numbered `motorway_junction` and the interstates it sits on,
+   and matches stations by interstate and exit number (nearest to the town if
+   several match; rejected if over 30 miles away). The result is committed as
+   `data/station-exits.csv`. A manual GitHub Action (`Geocode station exits`)
+   runs it and commits the file, so nobody needs to run it locally.
 2. **Town centre otherwise.** `python manage.py load_stations` uses the
    [`zipcodes`](https://pypi.org/project/zipcodes/) package, which bundles every
    US ZIP code with its coordinates. Every one of the 7,531 US rows is placed

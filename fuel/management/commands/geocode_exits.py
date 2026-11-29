@@ -1,7 +1,7 @@
 """One-off: find each station's exact interstate exit in OpenStreetMap.
 
     python manage.py load_stations      # stations at town centres
-    python manage.py geocode_exits      # ~350 Overpass queries, about 5 to 10 minutes
+    python manage.py geocode_exits      # one Overpass query per state (~48)
     python manage.py load_stations      # now uses the exit coordinates
 
 Writes ``data/station-exits.csv`` (commit it) after every query, so an interrupted
@@ -45,8 +45,8 @@ class Command(BaseCommand):
         if not rows:
             raise CommandError("No stations in the database. Run `python manage.py load_stations` first.")
 
-        def fetch(state, interstate):
-            return exits.fetch_junctions(state, interstate, url=opts["overpass_url"])
+        def fetch(state):
+            return exits.fetch_junctions(state, url=opts["overpass_url"])
 
         out: Path = opts["out"]
         previous = _read(out) if opts["resume"] else {}
@@ -58,7 +58,7 @@ class Command(BaseCommand):
             rows,
             fetch,
             pause_seconds=opts["pause"],
-            progress=self.stdout.write,
+            progress=lambda msg: (self.stdout.write(msg), self.stdout.flush()),
             on_group_done=save,
             skip_ids=set(previous),
         )

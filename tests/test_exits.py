@@ -26,55 +26,73 @@ def test_parse_exit(address, expected):
     assert exits.parse_exit(address) == expected
 
 
-def test_best_junction_picks_matching_number_nearest_town():
+def test_best_junction_picks_matching_interstate_and_number_nearest_town():
     town = (36.534, -95.2246)  # Big Cabin, OK
     junctions = [
-        Junction(36.50, -95.20, "282"),
-        Junction(36.52, -95.21, "283"),
-        Junction(35.00, -97.00, "283"),  # same number far away (another interstate segment)
-        Junction(36.53, -95.22, "283A"),  # split exit right in town
+        Junction(36.50, -95.20, "282", frozenset({"44"})),
+        Junction(36.53, -95.21, "283", frozenset({"35"})),  # right number, wrong interstate
+        Junction(35.00, -97.00, "283", frozenset({"44"})),  # right exit, too far from town
+        Junction(36.52, -95.23, "283A", frozenset({"44"})),
+        Junction(36.60, -95.30, "283", frozenset({"44"})),
     ]
-    assert exits.best_junction(junctions, "283", *town) == junctions[3]
+    assert exits.best_junction(junctions, ExitRef("44", "283"), *town) == junctions[3]
+
+
+def test_best_junction_accepts_junction_without_interstate_info():
+    j = Junction(36.53, -95.22, "283")
+    assert exits.best_junction([j], ExitRef("44", "283"), 36.534, -95.2246) == j
 
 
 def test_best_junction_rejects_implausible_match():
-    assert exits.best_junction([Junction(30.0, -90.0, "283")], "283", 36.534, -95.2246) is None
+    assert exits.best_junction([Junction(30.0, -90.0, "283")], ExitRef("44", "283"), 36.534, -95.2246) is None
 
 
-def test_overpass_query_targets_state_and_interstate():
-    q = exits.overpass_query("OK", "44")
-    assert '"ISO3166-2"="US-OK"' in q and "I[- ]?44([^0-9]|$)" in q and "motorway_junction" in q
+def test_overpass_query_targets_state():
+    q = exits.overpass_query("OK")
+    assert '"ISO3166-2"="US-OK"' in q and "motorway_junction" in q and "way(bn.j)" in q
 
 
-def test_fetch_junctions_parses_nodes():
+OVERPASS_JSON = {
+    "elements": [
+        {"type": "node", "id": 1, "lat": 36.53, "lon": -95.22, "tags": {"highway": "motorway_junction", "ref": "283"}},
+        {"type": "node", "id": 2, "lat": 36.0, "lon": -95.9, "tags": {"highway": "motorway_junction", "ref": "5"}},
+        {"type": "way", "id": 10, "nodes": [9, 1, 8], "tags": {"highway": "motorway", "ref": "I 44;US 69"}},
+        {"type": "way", "id": 11, "nodes": [2], "tags": {"highway": "motorway", "ref": "I-244"}},
+    ]
+}
+
+
+def test_parse_junctions_tags_interstates():
+    assert exits.parse_junctions(OVERPASS_JSON) == [
+        Junction(36.53, -95.22, "283", frozenset({"44"})),
+        Junction(36.0, -95.9, "5", frozenset({"244"})),
+    ]
+
+
+def test_fetch_junctions_posts_query():
     session = mock.Mock()
-    session.post.return_value.json.return_value = {
-        "elements": [
-            {"type": "node", "lat": 36.53, "lon": -95.22, "tags": {"highway": "motorway_junction", "ref": "283"}},
-            {"type": "node", "lat": 1, "lon": 2, "tags": {}},
-        ]
-    }
-    assert exits.fetch_junctions("OK", "44", session=session) == [Junction(36.53, -95.22, "283")]
+    session.post.return_value.json.return_value = OVERPASS_JSON
+    assert len(exits.fetch_junctions("OK", session=session)) == 2
     assert "US-OK" in session.post.call_args.kwargs["data"]["data"]
 
 
-def test_locate_exits_groups_queries_and_survives_failures():
+def test_locate_exits_one_query_per_state_and_survives_failures():
     stations = [
         {"opis_id": 7, "address": "I-44, EXIT 283 & US-69", "state": "OK", "town_lat": 36.534, "town_lng": -95.2246},
-        {"opis_id": 8, "address": "I-44, EXIT 289", "state": "OK", "town_lat": 36.60, "town_lng": -95.15},
+        {"opis_id": 8, "address": "I-35, EXIT 289", "state": "OK", "town_lat": 36.60, "town_lng": -95.15},
         {"opis_id": 9, "address": "I-8, EXIT 119", "state": "AZ", "town_lat": 32.95, "town_lng": -112.7},
         {"opis_id": 10, "address": "US-69", "state": "OK", "town_lat": 36.5, "town_lng": -95.2},
     ]
     calls = []
 
-    def fetch(state, interstate):
-        calls.append((state, interstate))
+    def fetch(state):
+        calls.append(state)
         if state == "AZ":
             raise requests.ConnectionError("down")
-        return [Junction(36.53, -95.22, "283")]
+        return [Junction(36.53, -95.22, "283", frozenset({"44"}))]
 
     found = exits.locate_exits(stations, fetch, pause_seconds=0)
-    assert sorted(calls) == [("AZ", "8"), ("OK", "44")]  # one query per (state, interstate)
+    assert sorted(calls) == ["AZ", "OK"]
     assert found == {7: {"latitude": 36.53, "longitude": -95.22, "exit_ref": "283", "interstate": "I-44"}}
 
 
@@ -103,7 +121,7 @@ def test_geocode_exits_command_writes_csv(tmp_path, monkeypatch):
     call_command("load_stations", csv=prices, exits=tmp_path / "none.csv")
     monkeypatch.setattr(
         "fuel.services.exits.fetch_junctions",
-        lambda state, interstate, url: [Junction(36.53, -95.22, "283")] if state == "OK" else [],
+        lambda state, url: [Junction(36.53, -95.22, "283")] if state == "OK" else [],
     )
     out = tmp_path / "exits.csv"
     call_command("geocode_exits", out=out, pause=0)
@@ -121,7 +139,7 @@ def test_geocode_exits_resume_skips_known_and_keeps_them(tmp_path, monkeypatch):
     out.write_text("opis_id,latitude,longitude,interstate,exit_ref\n7,36.5,-95.2,I-44,283\n")
     asked = []
 
-    def fake(state, interstate, url):
+    def fake(state, url):
         asked.append(state)
         return [Junction(32.95, -112.7, "119")]
 
