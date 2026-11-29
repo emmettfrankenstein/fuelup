@@ -1,0 +1,234 @@
+# Fuel Route API
+
+A Django REST API that takes a start and finish anywhere in the USA and returns:
+
+- the driving route (GeoJSON, plus a ready-to-open map page),
+- the **cheapest set of fuel stops** along it for a truck with a **500-mile range**,
+- how many gallons to buy at each stop, and the **total fuel cost** at **10 mpg**.
+
+It makes **one routing API call per new route** (zero for a repeated one), no
+geocoding calls for normal input, and answers in tens of milliseconds once the
+route is back.
+
+```http
+GET /api/route/?start=New York, NY&finish=Los Angeles, CA
+```
+
+## Quick start
+
+Python 3.12+ (Django 6.1 needs it).
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+python manage.py migrate
+python manage.py load_stations        # loads + places 6,626 US stations, ~3 s, no network
+python manage.py runserver
+```
+
+Then open <http://127.0.0.1:8000/api/route/map/?start=New%20York,%20NY&finish=Los%20Angeles,%20CA>
+or import `postman/fuel-route-api.postman_collection.json` into Postman.
+
+No API keys are needed. Settings are environment variables (see `.env.example`).
+
+## API
+
+### `GET /api/route/` or `POST /api/route/`
+
+| Parameter | Required | Example | Notes |
+|---|---|---|---|
+| `start` | yes | `Chicago, IL` | `City, ST`, `City, State`, a ZIP (`60601`), `lat,lng`, or a street address |
+| `finish` | yes | `Houston, TX` | same formats |
+| `start_fuel_gallons` | no | `25` | fuel in the tank at the start, 0 to 50. Default: full (50) |
+
+POST takes the same fields as JSON: `{"start": "Chicago, IL", "finish": "Houston, TX"}`.
+
+Response (trimmed, values illustrative):
+
+```json
+{
+  "start":  {"query": "New York, NY", "label": "New York, NY", "lat": 40.7554, "lng": -73.9829},
+  "finish": {"query": "Los Angeles, CA", "label": "Los Angeles, CA", "lat": 34.0326, "lng": -118.2779},
+  "distance_miles": 2789.6,
+  "duration_hours": 41.3,
+  "total_fuel_cost": 687.05,
+  "total_gallons_purchased": 228.96,
+  "total_gallons_used": 278.96,
+  "fuel_stops": [
+    {
+      "stop": 1,
+      "opis_id": 72781,
+      "name": "SHEETZ #774",
+      "address": "I-70 & SR-83",
+      "city": "New Concord", "state": "OH",
+      "lat": 39.99, "lng": -81.73,
+      "mile_marker": 454.0,
+      "distance_from_route_miles": 1.2,
+      "price_per_gallon": 3.059,
+      "fuel_in_tank_on_arrival_gallons": 4.6,
+      "gallons": 45.4,
+      "cost": 138.88
+    }
+  ],
+  "stations_on_route": 211,
+  "vehicle": {"range_miles": 500, "mpg": 10, "tank_gallons": 50, "start_fuel_gallons": 50},
+  "map_url": "http://127.0.0.1:8000/api/route/map/?start=New+York%2C+NY&finish=Los+Angeles%2C+CA",
+  "route": {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[-73.98, 40.75], "..."]}},
+  "routing_provider": "osrm",
+  "meta": {"routing_api_calls": 1, "geocoding_api_calls": 0, "cache_hit": false, "elapsed_ms": 412.0}
+}
+```
+
+`meta` shows exactly how many external calls the request made and how long it took.
+
+### `GET /api/route/map/`
+
+Same parameters. Returns an HTML page with the route, numbered fuel stops and a
+cost summary on a Leaflet/OpenStreetMap map. The JSON response links to it in `map_url`.
+
+### `GET /api/health/`
+
+Station count and routing provider.
+
+### Errors
+
+Errors are JSON `{"error": {"code": "...", "message": "..."}}`:
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_request` | missing or invalid parameters |
+| 400 | `location_not_found` / `location_outside_usa` | input can't be found, or isn't in the USA |
+| 422 | `no_route` | no drivable route (e.g. Hawaii to the mainland) |
+| 422 | `range_exceeded` | a stretch longer than 500 miles has no station |
+| 502 | `upstream_error` | the routing service failed |
+
+## How it works
+
+```
+start, finish ──► places (offline)  ──► routing provider (1 HTTP call, cached)
+                                              │ full route geometry
+                                              ▼
+           stations index (in memory) ──► match stations to the route (k-d tree)
+                                              │ stations sorted by mile marker
+                                              ▼
+                                         optimizer (greedy, provably optimal)
+                                              │
+                                              ▼
+                                       JSON / map page
+```
+
+### 1. Placing the stations, once, offline
+
+The CSV gives highway exits (`I-44, EXIT 283 & US-69`), not street addresses, so
+street geocoding is unreliable and would mean thousands of slow, rate-limited
+API calls. Instead `python manage.py load_stations` places each station at the
+centre of its town using the [`zipcodes`](https://pypi.org/project/zipcodes/)
+package, which bundles every US ZIP code with its coordinates. Every one of the
+7,531 US rows is placed (a small normaliser handles `St.`/`Saint`, `Ft`/`Fort`,
+`De Forest`/`DeForest`). The command also:
+
+- skips the 620 Canadian rows, since routes are always in the USA;
+- merges the 905 repeated rows for the same OPIS truck stop, keeping its lowest price;
+- stores coordinates in the database, so requests never geocode stations.
+
+### 2. Start and finish
+
+`City, ST`, ZIP codes and coordinates are resolved offline from the same data.
+Only free text (a street address or landmark) falls back to one
+[Nominatim](https://nominatim.org/) call, which is cached. Coordinates outside
+the 50 states and Canadian inputs are rejected before any routing call.
+
+### 3. One routing call
+
+The default provider is the public [OSRM](https://project-osrm.org/) server: free,
+no key, and one request returns distance, duration and the full route geometry.
+Set `ROUTING_PROVIDER=ors` and `ORS_API_KEY=...` to use
+[OpenRouteService](https://openrouteservice.org/) instead (its `driving-hgv`
+truck profile). Routes and whole plans are cached (Django cache, 24 h), so a
+repeated request makes no external calls.
+
+### 4. Which stations are on the route
+
+All stations are loaded into numpy arrays once per process. For each route the
+line is densified to points at most 0.5 miles apart, a SciPy k-d tree is built
+over them (on the unit sphere, so distances are true great-circle distances),
+and every station in the route's bounding box is matched to its nearest route
+point. Stations within `CORRIDOR_MILES` (default 5, allowing for town-centre
+placement) count as on route, and the matched point's distance gives the
+station's mile marker. This takes a few milliseconds for a cross-country trip.
+
+### 5. The cheapest plan
+
+`fuel/services/optimizer.py` solves the fixed-route "gas station problem" with
+the greedy rule that is provably optimal for a fixed tank and linear prices
+(Khuller, Malekian and Mestre, *To fill or not to fill*, 2007):
+
+> At each station, look ahead one tank (500 miles).
+> If a cheaper station is in range, buy only enough to reach the first one.
+> Otherwise fill up here and drive to the cheapest station in range.
+
+It runs in linear-ish time over the stations on the route. The test suite
+checks it against an exact dynamic-programming solver on 300 random trips.
+
+## Assumptions
+
+- **The truck starts with a full tank** (50 gallons), and `total_fuel_cost` is
+  the fuel bought during the trip. The plan finishes with an empty tank, so
+  `total_gallons_purchased = total_gallons_used - start_fuel_gallons`. Pass
+  `start_fuel_gallons` to start with less.
+- **Optimal means cheapest.** The plan does not add a cost per stop, so it can
+  include a small top-up when that saves money. The detour to reach a station
+  (at most `CORRIDOR_MILES` from the route) is not charged.
+- **Station positions are town centres**, accurate to a few miles. A small town
+  usually has one interstate exit, but in a big city the chosen stop may be
+  across town. Geocoding exits exactly is listed below as an improvement.
+- Prices are the `Retail Price` column, taken as current.
+
+## Performance
+
+- 1 routing call per new route, 0 geocoding calls for `City, ST`/ZIP/`lat,lng` input.
+- With the route in hand, matching and optimising a 2,800-mile trip takes about 40 ms
+  (including loading the station index on first use). A cached request takes under 1 ms.
+- Overall latency is dominated by the routing call (typically 0.3 to 1 s on the public OSRM server).
+- The response carries at most 1,500 route points (`MAX_RESPONSE_POINTS`); the full
+  geometry is still used for matching.
+
+## Tests
+
+```bash
+pytest            # 350+ tests, ~2 s, no network
+ruff check . && ruff format --check .
+```
+
+External calls are mocked; a fake routing provider supplies a cross-country line.
+GitHub Actions runs lint, Django checks, a migrations check and the tests on every push.
+
+## Project layout
+
+```
+config/                     Django settings and root URLs
+fuel/
+  models.py                 FuelStation
+  serializers.py            request validation and response shape
+  views.py                  function-based DRF views
+  urls.py
+  services/
+    places.py               offline "City, ST" / ZIP lookup
+    geocoding.py            input resolution, US checks, Nominatim fallback
+    routing.py              OSRM and OpenRouteService providers
+    stations.py             in-memory station index and route matching
+    optimizer.py            cheapest refuelling plan (pure function)
+    planner.py              ties it together, caching
+  management/commands/load_stations.py
+  templates/fuel/map.html   Leaflet map
+data/fuel-prices.csv        the provided price list
+postman/                    Postman collection
+tests/
+```
+
+## Possible improvements
+
+- Geocode each exit exactly (interstate + exit number) for tighter station positions.
+- Add a per-stop cost or a "fewest stops" mode for drivers who prefer fewer, larger fills.
+- Self-host OSRM with a truck profile for production volume and truck restrictions.
+- Redis cache shared across workers.
