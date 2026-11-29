@@ -45,40 +45,40 @@ No API keys are needed. Settings are environment variables (see `.env.example`).
 
 POST takes the same fields as JSON: `{"start": "Chicago, IL", "finish": "Houston, TX"}`.
 
-Response (trimmed, values illustrative):
+Response (trimmed; from a live run, 6 stops in total):
 
 ```json
 {
   "start":  {"query": "New York, NY", "label": "New York, NY", "lat": 40.7554, "lng": -73.9829},
   "finish": {"query": "Los Angeles, CA", "label": "Los Angeles, CA", "lat": 34.0326, "lng": -118.2779},
-  "distance_miles": 2789.6,
-  "duration_hours": 41.3,
-  "total_fuel_cost": 687.05,
-  "total_gallons_purchased": 228.96,
-  "total_gallons_used": 278.96,
+  "distance_miles": 2798.6,
+  "total_fuel_cost": 706.67,
+  "total_gallons_purchased": 229.86,
+  "total_gallons_used": 279.86,
   "fuel_stops": [
     {
       "stop": 1,
-      "opis_id": 72781,
-      "name": "SHEETZ #774",
-      "address": "I-70 & SR-83",
-      "city": "New Concord", "state": "OH",
-      "lat": 39.99, "lng": -81.73,
-      "location_precision": "exit",
-      "mile_marker": 454.0,
-      "distance_from_route_miles": 1.2,
+      "opis_id": 72445,
+      "name": "SHEETZ #639",
+      "address": "I-80 Exit 223",
+      "city": "Youngstown", "state": "OH",
+      "lat": 41.0776, "lng": -80.6803,
+      "location_precision": "town",
+      "mile_marker": 395.2,
+      "distance_from_route_miles": 4.9,
       "price_per_gallon": 3.059,
-      "fuel_in_tank_on_arrival_gallons": 4.6,
-      "gallons": 45.4,
-      "cost": 138.88
+      "fuel_in_tank_on_arrival_gallons": 10.48,
+      "gallons": 36.05,
+      "cost": 110.28
     }
   ],
-  "stations_on_route": 211,
+  "stations_on_route": 365,
   "vehicle": {"range_miles": 500, "mpg": 10, "tank_gallons": 50, "start_fuel_gallons": 50},
+  "stop_cost": 15.0,
   "map_url": "http://127.0.0.1:8000/api/route/map/?start=New+York%2C+NY&finish=Los+Angeles%2C+CA",
   "route": {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[-73.98, 40.75], "..."]}},
   "routing_provider": "osrm",
-  "meta": {"routing_api_calls": 1, "geocoding_api_calls": 0, "cache_hit": false, "elapsed_ms": 412.0}
+  "meta": {"routing_api_calls": 1, "geocoding_api_calls": 0, "cache_hit": false, "elapsed_ms": 2700.2}
 }
 ```
 
@@ -182,6 +182,13 @@ station's mile marker. This takes a few milliseconds for a cross-country trip.
 fuel cost + stop_cost × number of stops
 ```
 
+| Live run | Default (`stop_cost=15`) | Pure cheapest (`stop_cost=0`) |
+|---|---|---|
+| New York to Los Angeles | 6 stops, $706.67 | 14 stops, $701.34 |
+| Chicago to Houston | 2 stops, $170.10 | 5 stops, $169.25 |
+| Seattle to Miami | 7 stops, $864.95 | 19 stops, $850.41 |
+| Denver to Phoenix | 1 stop, $111.85 | 5 stops, $108.76 |
+
 **Why a stop cost.** The pure cheapest plan is mathematically right but looks
 wrong to a driver. On the live New York to Los Angeles run it made 14 stops,
 including top-ups of 1.4 and 1.5 gallons to reach a station a cent cheaper,
@@ -221,7 +228,7 @@ the textbook greedy rule, which is provably optimal without a stop cost:
 - 1 routing call per new route, 0 geocoding calls for `City, ST`/ZIP/`lat,lng` input.
 - With the route in hand, matching and optimising a 2,800-mile trip takes about 40 ms
   (including loading the station index on first use). A cached request takes under 1 ms.
-- Overall latency is dominated by the routing call (typically 0.3 to 1 s on the public OSRM server).
+- Overall latency is dominated by the routing call: 0.6 to 1.4 s per new route on the public OSRM server in the live smoke test (2.7 s for the very first request, which also loads the station index). Repeats take under 1 ms server-side.
 - The response carries at most 1,500 route points (`MAX_RESPONSE_POINTS`); the full
   geometry is still used for matching.
 
