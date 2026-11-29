@@ -147,3 +147,35 @@ def test_geocode_exits_resume_skips_known_and_keeps_them(tmp_path, monkeypatch):
     call_command("geocode_exits", out=out, pause=0, resume=True)
     assert asked == ["AZ"]  # Big Cabin was already located
     assert out.read_text().splitlines()[1:] == ["7,36.5,-95.2,I-44,283", "20,32.95,-112.7,I-8,119"]
+
+
+def _response(status, payload=None):
+    resp = mock.Mock(status_code=status)
+    resp.json.return_value = payload or {}
+    if status >= 400:
+        resp.raise_for_status.side_effect = requests.HTTPError(f"{status}", response=resp)
+    return resp
+
+
+def test_fetch_junctions_retries_busy_servers_across_mirrors():
+    session = mock.Mock()
+    session.post.side_effect = [_response(502), _response(504), _response(200, OVERPASS_JSON)]
+    assert len(exits.fetch_junctions("OK", session=session, backoff_seconds=0)) == 2
+    used = [c.args[0] for c in session.post.call_args_list]
+    assert used == exits.OVERPASS_MIRRORS[:3]
+
+
+def test_fetch_junctions_gives_up_after_attempts():
+    session = mock.Mock()
+    session.post.side_effect = lambda *a, **k: _response(502)
+    with pytest.raises(requests.HTTPError):
+        exits.fetch_junctions("OK", url="http://one.test", session=session, attempts=2, backoff_seconds=0)
+    assert session.post.call_count == 2
+
+
+def test_fetch_junctions_does_not_retry_bad_request():
+    session = mock.Mock()
+    session.post.side_effect = [_response(400)]
+    with pytest.raises(requests.HTTPError):
+        exits.fetch_junctions("OK", session=session, backoff_seconds=0)
+    assert session.post.call_count == 1

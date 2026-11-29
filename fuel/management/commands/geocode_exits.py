@@ -24,7 +24,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--out", type=Path, default=settings.FUEL["STATION_EXITS_CSV"])
-        parser.add_argument("--overpass-url", default=exits.OVERPASS_URL)
+        parser.add_argument("--overpass-url", default=None, help="use one server instead of rotating mirrors")
         parser.add_argument("--pause", type=float, default=1.0, help="seconds between Overpass queries")
         parser.add_argument("--resume", action="store_true", help="keep rows already in --out and skip them")
 

@@ -80,16 +80,45 @@ def parse_junctions(data: dict) -> list[Junction]:
     ]
 
 
-def fetch_junctions(state: str, url: str = OVERPASS_URL, timeout: float = 320, session=None) -> list[Junction]:
+# Public Overpass servers; the first is tried first, the others take over when it is busy.
+OVERPASS_MIRRORS = [
+    OVERPASS_URL,
+    "https://overpass.private.coffee/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+]
+
+
+def fetch_junctions(
+    state: str,
+    url: str | None = None,
+    timeout: float = 320,
+    session=None,
+    attempts: int = 3,
+    backoff_seconds: float = 20,
+) -> list[Junction]:
+    """One state's junctions. Busy servers (429/5xx, timeouts) are retried, rotating mirrors."""
     http = session or requests
-    resp = http.post(
-        url,
-        data={"data": overpass_query(state)},
-        timeout=timeout,
-        headers={"User-Agent": "fuel-route-api/1.0 (one-off station geocoding)"},
-    )
-    resp.raise_for_status()
-    return parse_junctions(resp.json())
+    urls = [url] if url else OVERPASS_MIRRORS
+    last_exc: Exception | None = None
+    for attempt in range(attempts * len(urls)):
+        target = urls[attempt % len(urls)]
+        try:
+            resp = http.post(
+                target,
+                data={"data": overpass_query(state)},
+                timeout=timeout,
+                headers={"User-Agent": "fuel-route-api/1.0 (one-off station geocoding)"},
+            )
+            resp.raise_for_status()
+            return parse_junctions(resp.json())
+        except (requests.RequestException, ValueError) as exc:
+            last_exc = exc
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status is not None and status < 500 and status != 429:
+                raise  # a bad query won't get better by retrying
+            if (attempt + 1) % len(urls) == 0 and backoff_seconds:
+                time.sleep(backoff_seconds * (attempt + 1) // len(urls))
+    raise last_exc
 
 
 def _numbers(ref: str) -> set[str]:
