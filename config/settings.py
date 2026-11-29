@@ -32,6 +32,10 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
+# Send the page origin (not the full URL) to other sites. Django's default, "same-origin",
+# sends no Referer at all, and map tile servers reject tile requests without one.
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -99,6 +103,16 @@ FUEL = {
     "HTTP_TIMEOUT_SECONDS": float(os.environ.get("HTTP_TIMEOUT_SECONDS", 15)),
     # Max points of route geometry returned in the response (full geometry is used internally).
     "MAX_RESPONSE_POINTS": int(os.environ.get("MAX_RESPONSE_POINTS", 1500)),
+    # Map tiles for the /api/route/map/ page. CARTO's free basemaps (OpenStreetMap data) are
+    # meant for embedding in apps; the OSM Foundation's own tile servers are not for app use.
+    "MAP_TILE_URL": os.environ.get(
+        "MAP_TILE_URL", "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+    ),
+    "MAP_TILE_ATTRIBUTION": os.environ.get(
+        "MAP_TILE_ATTRIBUTION",
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors '
+        '&copy; <a href="https://carto.com/attributions">CARTO</a>',
+    ),
     "STATIONS_CSV": BASE_DIR / "data" / "fuel-prices.csv",
     # Exact exit coordinates from `manage.py geocode_exits`; used by load_stations when present.
     "STATION_EXITS_CSV": BASE_DIR / "data" / "station-exits.csv",

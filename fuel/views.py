@@ -1,4 +1,3 @@
-import json
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -54,7 +53,8 @@ def route_map(request):
     plan, error = _plan_from_params(request.GET)
     if error:
         return render(request, "fuel/map.html", {"error": error.data["error"]}, status=error.status_code)
-    return render(request, "fuel/map.html", {"plan": plan, "plan_json": json.dumps(plan)})
+    tiles = {"url": settings.FUEL["MAP_TILE_URL"], "attribution": settings.FUEL["MAP_TILE_ATTRIBUTION"]}
+    return render(request, "fuel/map.html", {"plan": plan, "tiles": tiles})
 
 
 @api_view(["GET"])

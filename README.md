@@ -87,7 +87,10 @@ Response (trimmed; from a live run, 6 stops in total):
 ### `GET /api/route/map/`
 
 Same parameters. Returns an HTML page with the route, numbered fuel stops and a
-cost summary on a Leaflet/OpenStreetMap map. The JSON response links to it in `map_url`.
+cost summary on a Leaflet map. The JSON response links to it in `map_url`.
+Tiles come from CARTO's free basemaps (OpenStreetMap data), which are meant for
+embedding; the OpenStreetMap Foundation's own tile servers forbid app use. Set
+`MAP_TILE_URL` to use another provider.
 
 ### `GET /api/health/`
 

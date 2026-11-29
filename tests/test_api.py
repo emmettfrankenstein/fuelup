@@ -138,3 +138,12 @@ def test_stop_cost_trades_a_little_fuel_money_for_fewer_stops(client, stations, 
     assert len(pure["fuel_stops"]) >= len(default["fuel_stops"]) >= len(costly["fuel_stops"])
     assert "stop_cost=0" in pure["map_url"]
     assert fake_provider.calls == 1  # one route, three plans
+
+
+def test_map_page_uses_configured_tiles_and_sends_referrer(client, stations, fake_provider, settings):
+    settings.FUEL = {**settings.FUEL, "MAP_TILE_URL": "https://tiles.test/{z}/{x}/{y}.png"}
+    r = client.get(reverse("route-map"), {"start": "New York, NY", "finish": "Los Angeles, CA"})
+    html = r.content.decode()
+    assert "https://tiles.test/{z}/{x}/{y}.png" in html and "tile.openstreetmap.org" not in html
+    # Tile servers need a Referer; Django's default policy would send none.
+    assert r["Referrer-Policy"] == "strict-origin-when-cross-origin"

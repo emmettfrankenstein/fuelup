@@ -57,14 +57,14 @@
   </aside>
   <div id="map"></div>
   {{ plan|json_script:"plan-data" }}
+  {{ tiles|json_script:"tile-config" }}
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script>
     const plan = JSON.parse(document.getElementById("plan-data").textContent);
     const map = L.map("map");
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 18, attribution: "&copy; OpenStreetMap contributors",
-    }).addTo(map);
+    const tiles = JSON.parse(document.getElementById("tile-config").textContent);
+    L.tileLayer(tiles.url, { maxZoom: 19, subdomains: "abcd", attribution: tiles.attribution }).addTo(map);
     const line = L.geoJSON(plan.route, { style: { color: "#0b7285", weight: 5, opacity: 0.85 } }).addTo(map);
     const pin = (p, color, text) => L.circleMarker([p.lat, p.lng], { radius: 9, color: "#fff", weight: 2, fillColor: color, fillOpacity: 1 }).bindPopup(text).addTo(map);
     const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
