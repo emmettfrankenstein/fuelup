@@ -1,0 +1,35 @@
+name: Geocode station exits
+
+# One-off (re-run only when the price list changes): finds each station's interstate
+# exit in OpenStreetMap and commits data/station-exits.csv. The API never calls Overpass.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  geocode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Place stations at town centres, then find exits
+        run: |
+          python manage.py migrate -v0
+          python manage.py load_stations --exits /dev/null/none
+          python manage.py geocode_exits
+          python manage.py load_stations
+      - name: Commit data/station-exits.csv
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add data/station-exits.csv
+          git diff --cached --quiet && echo "No changes" && exit 0
+          git commit -m "Update station exit coordinates from OpenStreetMap"
+          git push
